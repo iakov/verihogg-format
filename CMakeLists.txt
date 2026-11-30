@@ -13,6 +13,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(VHG_USE_STATIC_CRT "Link C runtime statically on MSVC" OFF)
+
 file(GLOB_RECURSE SRC CONFIGURE_DEPENDS formatter/src/**.cpp)
 
 find_package(slang REQUIRED)
@@ -63,6 +65,11 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 add_executable(${PROJECT_NAME} ${SRC} ${VHG_GENERATED_SOURCE})
 
+if(WIN32)
+  set(VHG_RC_FILE ${CMAKE_CURRENT_SOURCE_DIR}/formatter/resources/verihogg-format.rc)
+  target_sources(${PROJECT_NAME} PRIVATE ${VHG_RC_FILE})
+endif()
+
 target_include_directories(${PROJECT_NAME}
   PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/formatter/include>
@@ -73,6 +80,13 @@ target_link_libraries(${PROJECT_NAME} PRIVATE slang::slang Microsoft.GSL::GSL CL
 
 if(MSVC)
   target_compile_options(${PROJECT_NAME} PRIVATE /W4 /bigobj)
+  if(VHG_USE_STATIC_CRT)
+    set_property(TARGET ${PROJECT_NAME} PROPERTY MSVC_RUNTIME_LIBRARY
+      "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  else()
+    set_property(TARGET ${PROJECT_NAME} PROPERTY MSVC_RUNTIME_LIBRARY
+      "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+  endif()
 else()
   target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
@@ -81,6 +95,12 @@ endif()
 include(GNUInstallDirs)
 install(TARGETS ${PROJECT_NAME}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+target_precompile_headers(${PROJECT_NAME} PRIVATE
+  <string> <string_view> <vector> <optional> <variant> <span>
+  <memory> <filesystem> <fstream> <iostream> <sstream>
+  <functional> <algorithm> <numeric> <cstdint>
+)
 
 # if(NOT DEFINED BUILD_TESTING)
 # set(BUILD_TESTING ON)
@@ -112,8 +132,13 @@ if(GTest_FOUND)
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/formatter/include>)
   target_compile_definitions(verihogg-format-lib
     PUBLIC VERIHOGG_VERSION="${PROJECT_VERSION}")
-  target_link_libraries(verihogg-format-lib PUBLIC slang::slang CLI11::CLI11 Threads::Threads)
+  target_link_libraries(verihogg-format-lib PUBLIC slang::slang Microsoft.GSL::GSL CLI11::CLI11 Threads::Threads)
+  target_precompile_headers(verihogg-format-lib REUSE_FROM ${PROJECT_NAME})
   target_link_libraries(verihogg-format-lib PRIVATE yaml-cpp::yaml-cpp ${VHG_VALIJSON_TARGET})
+  if(MSVC)
+    set_property(TARGET verihogg-format-lib PROPERTY MSVC_RUNTIME_LIBRARY
+      "MultiThreaded$<$<CONFIG:Debug>:Debug>$<IF:$<BOOL:${VHG_USE_STATIC_CRT}>,,DLL>")
+  endif()
 
   file(GLOB_RECURSE TEST_SRC CONFIGURE_DEPENDS formatter/tests/*.cpp)
   if(VHG_SKIP_SCR1)
@@ -123,15 +148,21 @@ if(GTest_FOUND)
   if(TEST_SRC)
     add_executable(verihogg-tests ${TEST_SRC})
     target_link_libraries(verihogg-tests PRIVATE verihogg-format-lib GTest::gtest GTest::gtest_main CLI11::CLI11)
+    if(CMAKE_CROSSCOMPILING_EMULATOR)
+      set_target_properties(verihogg-tests PROPERTIES
+        CROSSCOMPILING_EMULATOR "${CMAKE_CROSSCOMPILING_EMULATOR}")
+    endif()
     if(NOT VHG_SKIP_SCR1)
       target_compile_definitions(verihogg-tests PRIVATE SCR1_DIR="${SCR1_PATH}")
     endif()
     include(GoogleTest)
     gtest_discover_tests(verihogg-tests DISCOVERY_MODE PRE_TEST)
-    add_test(NAME CheckCliInputErrors
-      COMMAND ${CMAKE_COMMAND}
-        -DFORMATTER=$<TARGET_FILE:verihogg-format>
-        -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/check-cli-tests
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/formatter/tests/check_cli_test.cmake)
+    if(NOT WIN32 OR CMAKE_CROSSCOMPILING_EMULATOR)
+      add_test(NAME CheckCliInputErrors
+        COMMAND ${CMAKE_COMMAND}
+          -DFORMATTER=$<TARGET_FILE:verihogg-format>
+          -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/check-cli-tests
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/formatter/tests/check_cli_test.cmake)
+    endif()
   endif()
 endif()
