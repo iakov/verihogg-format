@@ -14,6 +14,7 @@ permissions:
 
 env:
   MINGW_DEPS: /opt/mingw-deps
+  SLANG_VERSION: v10.0
 
 jobs:
   build:
@@ -32,7 +33,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.MINGW_DEPS }}
-          key: mingw-deps-v1
+          key: mingw-deps-${{ hashFiles('.github/workflows/windows-cross.yml', 'CMakeLists.txt', 'cmake/toolchain-x86_64-w64-mingw32.cmake') }}
 
       - name: Install MinGW toolchain
         timeout-minutes: 5
@@ -62,7 +63,7 @@ jobs:
         timeout-minutes: 20
         if: steps.cache-mingw.outputs.cache-hit != 'true'
         run: |
-          git clone --depth 1 --branch v10.0 https://github.com/MikePopoloski/slang.git /tmp/slang-src
+          git clone --depth 1 --branch ${{ env.SLANG_VERSION }} https://github.com/MikePopoloski/slang.git /tmp/slang-src
           cmake -S /tmp/slang-src -B /tmp/slang-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
             -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
@@ -104,6 +105,9 @@ jobs:
       # Wine emulator is fragile and this job is the release-artifact builder.
       # The same suite already runs natively on the MSVC (Windows) and macOS
       # jobs, so nothing is lost.
+      #
+      # The resulting .exe links against the MinGW runtime DLLs and is not
+      # intended for end users yet — use MSVC builds for that.
       - name: Package Windows artifact
         timeout-minutes: 2
         run: |
