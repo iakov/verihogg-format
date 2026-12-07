@@ -64,9 +64,17 @@ endif()
 
 find_package(Threads REQUIRED)
 
-find_package(yaml-cpp CONFIG REQUIRED)
+find_package(yaml-cpp CONFIG QUIET)
+if(NOT yaml-cpp_FOUND)
+  include(FetchContent)
+  FetchContent_Declare(yaml-cpp
+    GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+    GIT_TAG 0.8.0 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(yaml-cpp)
+endif()
 
-# valijson: header-only; supports both ValiJSON::valijson and bare valijson targets.
+# valijson: header-only; ValiJSON::valijson from system find_package,
+# bare valijson target from FetchContent.
 find_package(valijson CONFIG QUIET)
 if(NOT valijson_FOUND)
   include(FetchContent)

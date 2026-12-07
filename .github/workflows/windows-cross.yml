@@ -14,7 +14,7 @@ permissions:
 
 env:
   MINGW_DEPS: /opt/mingw-deps
-  SLANG_VERSION: v10.0
+  SLANG_VERSION: v12.2
 
 jobs:
   build:
