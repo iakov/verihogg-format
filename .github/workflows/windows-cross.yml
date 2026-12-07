@@ -14,7 +14,13 @@ permissions:
 
 env:
   MINGW_DEPS: /opt/mingw-deps
-  SLANG_VERSION: v12.2
+  SLANG_VERSION: 12.2
+  FMT_VERSION: 12.2.0
+  YAML_CPP_VERSION: 0.8.0
+  GTEST_VERSION: 1.15.2
+  MICROSOFT_GSL_VERSION: 4.2.0
+  CLI11_VERSION: 2.4.2
+  VALIJSON_VERSION: 1.1.2
 
 jobs:
   build:
@@ -60,20 +66,31 @@ jobs:
           echo "SHIM=$SHIM" >> "$GITHUB_ENV"
 
       - name: Build MinGW dependencies (slang, yaml-cpp, gtest) [cached]
-        timeout-minutes: 20
+        timeout-minutes: 25
         if: steps.cache-mingw.outputs.cache-hit != 'true'
         run: |
-          git clone --depth 1 --branch ${{ env.SLANG_VERSION }} https://github.com/MikePopoloski/slang.git /tmp/slang-src
+          # fmt — slang v12.2 requires it; pre-built + installed so slang uses
+          # it via -DSLANG_USE_SYSTEM_FMT=ON instead of fetching its own copy.
+          git clone --depth 1 --branch v${{ env.FMT_VERSION }} https://github.com/fmtlib/fmt.git /tmp/fmt-src
+          cmake -S /tmp/fmt-src -B /tmp/fmt-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
+            -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
+            -DFMT_TEST=OFF -DFMT_DOC=OFF
+          cmake --build /tmp/fmt-build
+          cmake --install /tmp/fmt-build
+
+          git clone --depth 1 --branch v${{ env.SLANG_VERSION }} https://github.com/MikePopoloski/slang.git /tmp/slang-src
           cmake -S /tmp/slang-src -B /tmp/slang-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
             -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
             -DCMAKE_CXX_FLAGS="-isystem $SHIM" \
             -DSLANG_TESTS=OFF -DSLANG_BENCHMARKS=OFF -DBUILD_SHARED_LIBS=OFF \
-            -DSLANG_USE_BOOST=OFF -DSLANG_INCLUDE_BOOST=OFF
+            -DSLANG_USE_BOOST=OFF -DSLANG_INCLUDE_BOOST=OFF \
+            -DSLANG_USE_SYSTEM_FMT=ON
           cmake --build /tmp/slang-build
           cmake --install /tmp/slang-build
 
-          git clone --depth 1 --branch 0.8.0 https://github.com/jbeder/yaml-cpp.git /tmp/yaml-cpp-src
+          git clone --depth 1 --branch ${{ env.YAML_CPP_VERSION }} https://github.com/jbeder/yaml-cpp.git /tmp/yaml-cpp-src
           cmake -S /tmp/yaml-cpp-src -B /tmp/yaml-cpp-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
             -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
@@ -81,13 +98,39 @@ jobs:
           cmake --build /tmp/yaml-cpp-build
           cmake --install /tmp/yaml-cpp-build
 
-          git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git /tmp/gtest-src
+          git clone --depth 1 --branch v${{ env.GTEST_VERSION }} https://github.com/google/googletest.git /tmp/gtest-src
           cmake -S /tmp/gtest-src -B /tmp/gtest-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
             -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
             -DBUILD_GMOCK=OFF -DBUILD_GTEST=ON -DINSTALL_GTEST=ON
           cmake --build /tmp/gtest-build
           cmake --install /tmp/gtest-build
+
+          # Header-only libs: GSL, CLI11, valijson. cmake --build is instant
+          # (no actual compilation), just generates config files for find_package.
+          git clone --depth 1 --branch v${{ env.MICROSOFT_GSL_VERSION }} https://github.com/microsoft/GSL.git /tmp/gsl-src
+          cmake -S /tmp/gsl-src -B /tmp/gsl-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
+            -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
+            -DGSL_TEST=OFF
+          cmake --build /tmp/gsl-build
+          cmake --install /tmp/gsl-build
+
+          git clone --depth 1 --branch v${{ env.CLI11_VERSION }} https://github.com/CLIUtils/CLI11.git /tmp/cli11-src
+          cmake -S /tmp/cli11-src -B /tmp/cli11-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
+            -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
+            -DCLI11_BUILD_TESTS=OFF -DCLI11_BUILD_EXAMPLES=OFF
+          cmake --build /tmp/cli11-build
+          cmake --install /tmp/cli11-build
+
+          git clone --depth 1 --branch v${{ env.VALIJSON_VERSION }} https://github.com/tristanpenman/valijson.git /tmp/valijson-src
+          cmake -S /tmp/valijson-src -B /tmp/valijson-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/toolchain-x86_64-w64-mingw32.cmake \
+            -DCMAKE_INSTALL_PREFIX=${{ env.MINGW_DEPS }} \
+            -DVALIJSON_BUILD_TESTS=OFF
+          cmake --build /tmp/valijson-build
+          cmake --install /tmp/valijson-build
 
       - name: Build verihogg-format (MinGW, RelWithDebInfo)
         timeout-minutes: 10
