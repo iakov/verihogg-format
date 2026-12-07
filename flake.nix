@@ -65,6 +65,14 @@
             preConfigure = ''
               export SCR1_ROOT=${scr1}
             '';
+
+            cmakeFlags = [
+              "-DVHG_VERSION_CLI11=${toString pkgs.cli11.version}"
+              "-DVHG_VERSION_MICROSOFT_GSL=${toString pkgs.microsoft-gsl.version}"
+              "-DVHG_VERSION_SLANG=${toString pkgs.sv-lang.version}"
+              "-DVHG_VERSION_VALIJSON=${toString pkgs.valijson.version}"
+              "-DVHG_VERSION_YAML_CPP=${toString pkgs.yaml-cpp.version}"
+            ];
           };
 
           devShells.default = pkgs.mkShell {

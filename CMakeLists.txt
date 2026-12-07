@@ -13,21 +13,96 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-file(GLOB_RECURSE SRC CONFIGURE_DEPENDS formatter/src/**.cpp)
+include(FetchContent)
 
-find_package(slang REQUIRED)
-find_package(Microsoft.GSL CONFIG REQUIRED)
+# =============================================================================
+# Dependency versions — single source of truth for all builds.
+# Override via -DVHG_VERSION_<NAME>=<version> on the cmake command line.
+# =============================================================================
+set(VHG_VERSION_CLI11 "2.4.2" CACHE STRING "CLI11 version")
+set(VHG_VERSION_MICROSOFT_GSL "4.2.0" CACHE STRING "Microsoft GSL version")
+set(VHG_VERSION_SLANG "12.2" CACHE STRING "slang (sv-lang) version")
+set(VHG_VERSION_VALIJSON "1.1.2" CACHE STRING "valijson version")
+set(VHG_VERSION_YAML_CPP "0.8.0" CACHE STRING "yaml-cpp version")
 
-find_package(CLI11 CONFIG REQUIRED)
+# =============================================================================
+# Dependency resolution: find_package (any version) -> (optional) fetch.
+# =============================================================================
+option(VHG_ALLOW_FETCH "Fetch missing dependencies via FetchContent" OFF)
+
+macro(vhg_resolve_dep name repo tag)
+  set(_vhg_msg)
+  find_package(${name} CONFIG QUIET)
+  if(${name}_FOUND)
+    message(STATUS "Found ${name}: ${${name}_DIR}")
+    if(${name}_VERSION AND NOT ${name}_VERSION VERSION_EQUAL "${tag}")
+      message(STATUS "${name}: found ${${name}_VERSION}, expected ${tag}")
+    endif()
+  elseif(VHG_ALLOW_FETCH)
+    FetchContent_Declare(${name}
+      GIT_REPOSITORY ${repo}
+      GIT_TAG v${tag}
+      GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(${name})
+    message(STATUS "Fetched ${name} (v${tag})")
+  else()
+    set(_vhg_msg "${${name}_NOT_FOUND_MESSAGE}")
+    if(NOT _vhg_msg)
+      set(_vhg_msg "not found")
+    endif()
+    list(APPEND VHG_MISSING_DEPS "${name} (expected v${tag}, ${_vhg_msg})")
+    message(WARNING "${name} v${tag}: ${_vhg_msg}")
+  endif()
+endmacro()
+
+vhg_resolve_dep(CLI11
+  https://github.com/CLIUtils/CLI11.git
+  ${VHG_VERSION_CLI11})
+
+vhg_resolve_dep(Microsoft.GSL
+  https://github.com/microsoft/GSL
+  ${VHG_VERSION_MICROSOFT_GSL})
+
+vhg_resolve_dep(slang
+  https://github.com/MikePopoloski/slang.git
+  ${VHG_VERSION_SLANG})
+
+if(NOT TARGET slang::slang)
+  find_package(slang-verilog CONFIG QUIET)
+  if(slang-verilog_FOUND)
+    add_library(slang::slang ALIAS slang-verilog::slang)
+  endif()
+endif()
+
 find_package(Threads REQUIRED)
 
-find_package(yaml-cpp CONFIG REQUIRED)
-find_package(valijson CONFIG REQUIRED)
+vhg_resolve_dep(yaml-cpp
+  https://github.com/jbeder/yaml-cpp.git
+  ${VHG_VERSION_YAML_CPP})
 
-# Embed the configuration JSON schema into the binary so that runtime
-# validation does not depend on files installed alongside the executable.
-# The generated translation unit is self-contained: sources that IDE tooling
-# parses never include files from the build tree.
+vhg_resolve_dep(valijson
+  https://github.com/tristanpenman/valijson.git
+  ${VHG_VERSION_VALIJSON})
+
+if(VHG_MISSING_DEPS)
+  string(REPLACE ";" "\n  " VHG_LIST "${VHG_MISSING_DEPS}")
+  message(FATAL_ERROR
+    "Missing dependencies:\n"
+    "  ${VHG_LIST}\n"
+    "Install via your package manager "
+    "(e.g. apt, brew, vcpkg install slang-verilog) "
+    "or re-run cmake with -DVHG_ALLOW_FETCH=ON")
+endif()
+
+# valijson CONFIG target (ValiJSON::valijson) differs from its FetchContent target (valijson)
+set(VHG_VALIJSON_TARGET valijson)
+if(TARGET ValiJSON::valijson)
+  set(VHG_VALIJSON_TARGET ValiJSON::valijson)
+endif()
+
+# =============================================================================
+# Schema embedding
+# =============================================================================
 set(VHG_SCHEMA_FILE
   ${CMAKE_CURRENT_SOURCE_DIR}/schemas/verihogg-format.schema.json)
 set(VHG_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -51,11 +126,7 @@ set(VHG_GENERATED_SOURCE ${VHG_GENERATED_DIR}/config/schema_embedded.cpp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${VHG_SCHEMA_FILE})
 
-if(TARGET ValiJSON::valijson)
-  set(VHG_VALIJSON_TARGET ValiJSON::valijson)
-else()
-  set(VHG_VALIJSON_TARGET valijson)
-endif()
+file(GLOB_RECURSE SRC CONFIGURE_DEPENDS formatter/src/**.cpp)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
