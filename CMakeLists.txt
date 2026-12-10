@@ -31,10 +31,28 @@ set(VHG_VERSION_YAML_CPP "0.8.0" CACHE STRING "yaml-cpp version")
 option(VHG_ALLOW_FETCH "Fetch missing dependencies via FetchContent" OFF)
 
 macro(vhg_resolve_dep name repo tag)
+  cmake_parse_arguments(ARG "" "TARGET" "NAMES" ${ARGN})
+
+  if(NOT ARG_TARGET)
+    set(ARG_TARGET "${name}::${name}")
+  endif()
+
   set(_vhg_msg)
-  find_package(${name} CONFIG QUIET)
-  if(${name}_FOUND)
-    message(STATUS "Found ${name}: ${${name}_DIR}")
+
+  foreach(_vhg_name ${name} ${ARG_NAMES})
+    if(TARGET ${ARG_TARGET})
+      break()
+    endif()
+    find_package(${_vhg_name} CONFIG QUIET)
+    if(${_vhg_name}_FOUND AND NOT TARGET ${ARG_TARGET})
+      if(TARGET ${_vhg_name}::${name})
+        add_library(${ARG_TARGET} ALIAS ${_vhg_name}::${name})
+      endif()
+    endif()
+  endforeach()
+
+  if(TARGET ${ARG_TARGET})
+    message(STATUS "Found ${ARG_TARGET}")
     if(${name}_VERSION AND NOT ${name}_VERSION VERSION_EQUAL "${tag}")
       message(STATUS "${name}: found ${${name}_VERSION}, expected ${tag}")
     endif()
@@ -44,7 +62,14 @@ macro(vhg_resolve_dep name repo tag)
       GIT_TAG v${tag}
       GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(${name})
-    message(STATUS "Fetched ${name} (v${tag})")
+    if(NOT TARGET ${ARG_TARGET})
+      if(TARGET ${name}::${name})
+        add_library(${ARG_TARGET} ALIAS ${name}::${name})
+      elseif(TARGET ${name})
+        add_library(${ARG_TARGET} ALIAS ${name})
+      endif()
+    endif()
+    message(STATUS "Fetched ${ARG_TARGET} (v${tag})")
   else()
     set(_vhg_msg "${${name}_NOT_FOUND_MESSAGE}")
     if(NOT _vhg_msg)
@@ -59,20 +84,17 @@ vhg_resolve_dep(CLI11
   https://github.com/CLIUtils/CLI11.git
   ${VHG_VERSION_CLI11})
 
+# GSL's CMake target is ::GSL, not ::Microsoft.GSL
 vhg_resolve_dep(Microsoft.GSL
   https://github.com/microsoft/GSL
-  ${VHG_VERSION_MICROSOFT_GSL})
+  ${VHG_VERSION_MICROSOFT_GSL}
+  TARGET Microsoft.GSL::GSL)
 
+# vcpkg's slang port is named slang-verilog
 vhg_resolve_dep(slang
   https://github.com/MikePopoloski/slang.git
-  ${VHG_VERSION_SLANG})
-
-if(NOT TARGET slang::slang)
-  find_package(slang-verilog CONFIG QUIET)
-  if(slang-verilog_FOUND)
-    add_library(slang::slang ALIAS slang-verilog::slang)
-  endif()
-endif()
+  ${VHG_VERSION_SLANG}
+  NAMES slang-verilog)
 
 find_package(Threads REQUIRED)
 
@@ -80,9 +102,11 @@ vhg_resolve_dep(yaml-cpp
   https://github.com/jbeder/yaml-cpp.git
   ${VHG_VERSION_YAML_CPP})
 
+# valijson CONFIG target (ValiJSON::valijson) differs from its FetchContent target
 vhg_resolve_dep(valijson
   https://github.com/tristanpenman/valijson.git
-  ${VHG_VERSION_VALIJSON})
+  ${VHG_VERSION_VALIJSON}
+  TARGET ValiJSON::valijson)
 
 if(VHG_MISSING_DEPS)
   string(REPLACE ";" "\n  " VHG_LIST "${VHG_MISSING_DEPS}")
@@ -92,12 +116,6 @@ if(VHG_MISSING_DEPS)
     "Install via your package manager "
     "(e.g. apt, brew, vcpkg install slang-verilog) "
     "or re-run cmake with -DVHG_ALLOW_FETCH=ON")
-endif()
-
-# valijson CONFIG target (ValiJSON::valijson) differs from its FetchContent target (valijson)
-set(VHG_VALIJSON_TARGET valijson)
-if(TARGET ValiJSON::valijson)
-  set(VHG_VALIJSON_TARGET ValiJSON::valijson)
 endif()
 
 # =============================================================================
@@ -140,7 +158,7 @@ target_include_directories(${PROJECT_NAME}
 )
 target_compile_definitions(${PROJECT_NAME}
   PRIVATE VERIHOGG_VERSION="${PROJECT_VERSION}")
-target_link_libraries(${PROJECT_NAME} PRIVATE slang::slang Microsoft.GSL::GSL CLI11::CLI11 Threads::Threads yaml-cpp::yaml-cpp ${VHG_VALIJSON_TARGET})
+target_link_libraries(${PROJECT_NAME} PRIVATE slang::slang Microsoft.GSL::GSL CLI11::CLI11 Threads::Threads yaml-cpp::yaml-cpp ValiJSON::valijson)
 
 if(MSVC)
   target_compile_options(${PROJECT_NAME} PRIVATE /W4 /bigobj)
@@ -184,7 +202,7 @@ if(GTest_FOUND)
   target_compile_definitions(verihogg-format-lib
     PUBLIC VERIHOGG_VERSION="${PROJECT_VERSION}")
   target_link_libraries(verihogg-format-lib PUBLIC slang::slang CLI11::CLI11 Threads::Threads)
-  target_link_libraries(verihogg-format-lib PRIVATE yaml-cpp::yaml-cpp ${VHG_VALIJSON_TARGET})
+  target_link_libraries(verihogg-format-lib PRIVATE yaml-cpp::yaml-cpp ValiJSON::valijson)
 
   file(GLOB_RECURSE TEST_SRC CONFIGURE_DEPENDS formatter/tests/*.cpp)
   if(VHG_SKIP_SCR1)
